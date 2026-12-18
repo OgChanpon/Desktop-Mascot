@@ -108,6 +108,22 @@ namespace CodexDesktopPet
         private Image petImage;
         // 192×208 の対角線は約283。全角度で四隅が欠けないよう余白を確保。
         private const double CanvasSide=266;
+        // 描画領域と移動判定領域の差分
+        private double MarginX
+        {
+            get { return (CanvasSide - CellWidth) * scale / 2.0; }
+        }
+        private double MarginY
+        {
+            get { return (CanvasSide - CellHeight) * scale / 2.0; }
+        }
+        // 透明余白を考慮した移動可能領域
+        private Rect GetMovementArea()
+        {
+            Rect work = SystemParameters.WorkArea;
+            work.Inflate(MarginX, MarginY);
+            return work;
+        }
         private readonly RotateTransform turn=new RotateTransform();
         private readonly string[] rotationLabels={"回転なし","軽く傾ける"};
         private int rotation=1;
@@ -432,9 +448,11 @@ namespace CodexDesktopPet
         }
         private void KeepVisible()
         {
-            Rect r=SystemParameters.WorkArea;
-            window.Left=Bound(window.Left,r.Left,r.Right-window.Width);
-            window.Top=Bound(window.Top,r.Top,r.Bottom-window.Height);
+            Rect r = GetMovementArea();
+            window.Left = Bound(
+                window.Left, r.Left, r.Right - window.Width);
+            window.Top = Bound(
+                window.Top, r.Top, r.Bottom - window.Height);
         }
         private void PickHeading()
         {
@@ -449,7 +467,7 @@ namespace CodexDesktopPet
         }
         private void MovePet(double elapsed)
         {
-            Rect work=SystemParameters.WorkArea;
+            Rect work = GetMovementArea();
             double step=walkSpeed*elapsed;
             if(!manual && mode==Chase) {
                 Drawing.Point p=Forms.Control.MousePosition;
@@ -835,7 +853,8 @@ namespace CodexDesktopPet
 
         private void ResetPosition()
         {
-            Rect work = SystemParameters.WorkArea;
+            Rect work = GetMovementArea();
+            
             window.Left = work.Right - window.Width - 20;
             window.Top = work.Bottom - window.Height - 8;
         }
