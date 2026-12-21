@@ -12,10 +12,6 @@ namespace CodexDesktopPet
     {
         private readonly TextBlock[] readings = new TextBlock[6];
         private readonly System.Windows.Shapes.Polyline tail = new System.Windows.Shapes.Polyline();
-        private readonly DispatcherTimer refresh = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-        private SystemMonitor session;
-        private bool busy;
-
         private static TextBlock Label(string text, Brush color, double size)
         {
             return new TextBlock { Text=text, Foreground=color, FontFamily=new FontFamily("Consolas"),
@@ -72,51 +68,21 @@ namespace CodexDesktopPet
                 row.Children.Add(readings[i]);
                 rows.Children.Add(row);
             }
-            refresh.Tick += delegate { Sample(); };
-            Closed += delegate { StopSampling(); };
         }
-
-        private void Sample()
+        internal void RenderValues(string[] data)
         {
-            if (busy || session == null) return;
-            busy = true;
-            SystemMonitor reader = session;
-            ThreadPool.QueueUserWorkItem(delegate {
-                string[] data = null;
-                try { data = reader.Read(); }
-                catch (Exception error) { System.Diagnostics.Trace.WriteLine(error); }
-                Dispatcher.BeginInvoke(new Action(delegate {
-                    busy = false;
-                    if (reader != session)
-                    {
-                        if (session != null) Sample();
-                        return;
-                    }
-                    for (int i=0; i<readings.Length; ++i)
-                        readings[i].Text = data == null ? "--" : data[i];
-                }));
-            });
-        }
-        private void StopSampling()
-        {
-            refresh.Stop();
-            session = null;
+            for (int i=0; i<readings.Length; ++i)
+                readings[i].Text = data == null ? "--" : data[i];
         }
         internal void Suspend()
         {
-            StopSampling();
             if (IsVisible) Hide();
         }
         internal void Present()
         {
             Topmost = Owner.Topmost;
             Place();
-            if (!IsVisible) Show();
-            if (session != null) return;
-            foreach (TextBlock field in readings) field.Text = "--";
-            session = new SystemMonitor();
-            Sample();
-            refresh.Start();
+            if (!IsVisible) { RenderValues(null); Show(); }
         }
 
         internal const double ReservedHeight = 223;

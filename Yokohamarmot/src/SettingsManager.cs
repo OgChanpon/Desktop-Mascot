@@ -58,7 +58,7 @@ namespace CodexDesktopPet
                 trayTopmostItem.Checked = window.Topmost = ReadBool(data,"topmost",window.Topmost);
                 trayClickThroughItem.Checked = ReadBool(data,"through",false);
                 follow = ReadBool(data,"follow",true);
-                autoActions = ReadBool(data,"gestures",true);
+                gestureLevel=(int)Bound(ReadNumber(data,"gestureLevel",ReadBool(data,"gestures",true)?1:4),0,4);
                 typingEnabled = ReadBool(data,"keyboard",false);
                 lastSaved = original;
                 savedLeft = window.Left;
@@ -75,7 +75,7 @@ namespace CodexDesktopPet
                 string json = new JavaScriptSerializer().Serialize(new {
                     left=window.Left, top=window.Top, scale=scale, mode=mode, rotation=rotation,
                     walk=walkingEnabled, topmost=window.Topmost, through=trayClickThroughItem.Checked,
-                    follow=follow, gestures=autoActions, keyboard=typingEnabled
+                    follow=follow, gestureLevel=gestureLevel, keyboard=typingEnabled
                 });
                 if(json == lastSaved) { savedLeft=window.Left; savedTop=window.Top; return; }
                 Directory.CreateDirectory(Path.GetDirectoryName(settingsPath));

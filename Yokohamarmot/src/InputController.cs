@@ -31,14 +31,18 @@ namespace CodexDesktopPet
         private static extern bool RegisterRawInputDevices(Device[] devices,uint count,uint size);
         [DllImport("user32.dll")]
         private static extern uint GetRawInputData(IntPtr handle,uint command,out Header header,ref uint bytes,uint size);
+        private InputRate inputRate=new InputRate();
+
         private void SetKeyboard(bool enabled)
         {
-            var device=new Device {Page=1,Usage=6,Flags=enabled?0x100u:1u,Target=enabled?windowHandle:IntPtr.Zero};
+            bool register=enabled;
+            var device=new Device {Page=1,Usage=6,Flags=register?0x100u:1u,Target=register?windowHandle:IntPtr.Zero};
             if(RegisterRawInputDevices(new[]{device},1,(uint)Marshal.SizeOf(typeof(Device)))) typingEnabled=enabled;
             else {
-                if(enabled) typingEnabled=false;
+                if(register) typingEnabled=false;
                 MessageBox.Show("キーボードの設定を変更できませんでした。","ヨコハマーモット");
             }
+            inputRate=new InputRate();
             keyboardItem.IsChecked=typingEnabled;
             typingUntil=DateTime.MinValue;
         }
@@ -48,7 +52,10 @@ namespace CodexDesktopPet
                 Header header;
                 uint size=(uint)Marshal.SizeOf(typeof(Header)), bytes=size;
                 if(GetRawInputData(lp,0x10000005,out header,ref bytes,size)==size && header.Type==1)
+                {
+                    inputRate.Hit(clock.ElapsedMilliseconds);
                     typingUntil=DateTime.UtcNow.AddMilliseconds(850);
+                }
             }
             return IntPtr.Zero;
         }

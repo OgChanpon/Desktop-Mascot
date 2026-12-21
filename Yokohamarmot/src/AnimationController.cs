@@ -42,12 +42,15 @@ namespace CodexDesktopPet
             animations["idle"] = new Animation { Row = 0, Frames = new[] { 0, 1, 2, 3, 4, 5 }, Durations = new[] { 280, 110, 110, 140, 140, 320 } };
             animations["right"] = new Animation { Row = 1, Frames = new[] { 0, 1, 2, 3, 4, 5, 6, 7 }, Durations = new[] { 120, 120, 120, 120, 120, 120, 120, 220 } };
             animations["left"] = new Animation { Row = 2, Frames = new[] { 0, 1, 2, 3, 4, 5, 6, 7 }, Durations = new[] { 120, 120, 120, 120, 120, 120, 120, 220 } };
-            animations["wave"] = new Animation { Row = 3, Frames = new[] { 0, 1, 2, 3 }, Durations = new[] { 140, 140, 140, 280 } };
+            animations["wave"] = new Animation { Row = 3, Frames = new[] { 0, 1, 2, 3 }, Durations = new[] { 140, 140, 520, 280 } };
             animations["jump"] = new Animation { Row = 4, Frames = new[] { 0, 1, 2, 3, 4 }, Durations = new[] { 140, 140, 140, 140, 280 } };
             animations["failed"] = new Animation { Row = 5, Frames = new[] { 0, 1, 2, 3, 4, 5, 6, 7 }, Durations = new[] { 140, 140, 140, 140, 140, 140, 140, 240 } };
+            // Event-only cuts from the shared failure row. Keep all 32 menu actions unchanged.
+            animations["scream"] = new Animation { Row=5, Frames=new[] { 0,1,2,3,4 }, Durations=new[] { 140,160,210,450,180 } };
+            animations["sad"] = new Animation { Row=5, Frames=new[] { 0,5,6,7 }, Durations=new[] { 140,210,260,900 } };
             animations["waiting"] = new Animation { Row = 6, Frames = new[] { 0, 1, 2, 3, 4, 5 }, Durations = new[] { 150, 150, 150, 150, 150, 260 } };
             animations["thinking"] = new Animation { Row = 7, Frames = new[] { 0, 1, 2, 3, 4, 5 }, Durations = new[] { 120, 120, 120, 120, 120, 220 } };
-            animations["review"] = new Animation { Row = 8, Frames = new[] { 0, 1, 2, 3, 4, 5 }, Durations = new[] { 150, 150, 150, 150, 150, 280 } };
+            animations["review"] = new Animation { Row = 8, Frames = new[] { 0, 1, 2, 3, 4, 5 }, Durations = new[] { 150, 190, 240, 380, 190, 280 } };
         }
 
         private static bool HasVisiblePixels(BitmapSource source, Int32Rect area)
@@ -64,32 +67,32 @@ namespace CodexDesktopPet
             return false;
         }
 
-        private bool preview, follow = true, autoActions = true;
+        private bool preview, follow = true;
         // 0..10 are base rows. Subsequent indices select catalog entries, including multi-row dances.
-        private int demoRow, demoCol;
+        private readonly ShuffleDeck shuffle=new ShuffleDeck();
+        private Animation demoMotion;
+        private int demoCol;
         private int TrackCount { get { return 11 + extras.Length; } }
-        private int FrameDelay(int track,int col)
-        {
-            if(track>=11) return animations[extras[track-11].id].Durations[col];
-            if(track<9 && col<animations[names[track]].Durations.Length)
-                return animations[names[track]].Durations[col];
-            return 200;
-        }
         // sequence を持つ動作では再生順とシート上の列番号が異なる。
         private int TrackFrame(int row, int col)
         {
             return row < 11 ? col : animations[extras[row-11].id].Frames[col];
         }
 
+        private void NextShuffleMotion()
+        {
+            demoMotion=animations[shuffle.Draw(random,gesturesPool)];
+            demoCol=0;
+        }
+
         private void AdvancePreview(DateTime now)
         {
-            if(demoRow<0 || now<nextFrameAt) return;
-            if(++demoCol==Count(demoRow)) { ++demoRow; demoCol=0; }
-            if(demoRow==TrackCount) demoRow=0;
-            SetFrame(demoRow,TrackFrame(demoRow,demoCol));
-            int delay=FrameDelay(demoRow,demoCol);
+            if(demoMotion==null || now<nextFrameAt) return;
+            if(++demoCol==demoMotion.Frames.Length) NextShuffleMotion();
+            SetFrame(demoMotion.Row,demoMotion.Frames[demoCol]);
+            int delay=demoMotion.Durations[demoCol];
             nextFrameAt=nextFrameAt.AddMilliseconds(delay);
-            if(nextFrameAt<=DateTime.UtcNow) nextFrameAt=DateTime.UtcNow.AddMilliseconds(delay);
+            if(nextFrameAt<=now) nextFrameAt=now.AddMilliseconds(delay);
         }
         private static readonly string[] names = { "idle","right","left","wave","jump","failed","waiting","thinking","review" };
 
@@ -100,14 +103,42 @@ namespace CodexDesktopPet
             return row < 9 ? animations[names[row]].Frames.Length : 8;
         }
 
-        private void Preview(int row, bool play)
+        private void StartShuffle()
         {
             StartIdle();
-            preview = true;
-            demoRow = play ? row : -1;
-            demoCol = 0;
-            SetFrame(row, 0);
-            nextFrameAt = DateTime.UtcNow.AddMilliseconds(FrameDelay(row,0));
+            preview=true;
+            shuffle.Reset();
+            NextShuffleMotion();
+            SetFrame(demoMotion.Row,demoMotion.Frames[0]);
+            nextFrameAt=DateTime.UtcNow.AddMilliseconds(demoMotion.Durations[0]);
+            if(timer.IsEnabled) ScheduleNext();
+        }
+
+        private void HoldPose(int row,int col)
+        {
+            StartIdle();
+            preview=true;
+            demoMotion=null;
+            SetFrame(row,col);
+            if(timer.IsEnabled) ScheduleNext();
+        }
+
+        private void CheckShuffle()
+        {
+            StartShuffle();
+            var rows=new HashSet<int>();
+            for(int i=0;i<gesturesPool.Count;i++)
+            {
+                Animation current=demoMotion;
+                if(!rows.Add(current.Row)) throw new InvalidOperationException("Duplicate motion");
+                for(int j=0;j<current.Frames.Length;j++)
+                {
+                    if (shownRow!=current.Row || shownColumn!=current.Frames[j])
+                        throw new InvalidOperationException("Shuffle frame");
+                    AdvancePreview(nextFrameAt);
+                }
+            }
+            StartIdle();
         }
 
         private BitmapSource LoadAtlas()
@@ -147,8 +178,10 @@ namespace CodexDesktopPet
 
         private void SetAnimation(string name, int loops)
         {
+            eventPlaying = false;
             glasses = null; // An explicit new action supersedes the monitor gesture.
             preview=false;
+            demoMotion=null;
             if(name!="left" && name!="right") turn.Angle=0;
             currentAnimation = name;
             frameIndex = 0;

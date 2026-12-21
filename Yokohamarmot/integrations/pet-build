@@ -1,0 +1,13 @@
+#!/bin/sh
+# Run a build and preserve its exit status even if the mascot is unavailable.
+if [ "$#" -eq 0 ]; then
+    echo "usage: pet-build command [args...]" >&2
+    exit 2
+fi
+pet=${YOKOHAMARMOT_EXE:-"$(dirname "$0")/../Yokohamarmot.exe"}
+status=0
+"$@" || status=$?
+if [ -x "$pet" ]; then
+    "$pet" --build-exit "$status" >/dev/null 2>&1 || :
+fi
+exit "$status"

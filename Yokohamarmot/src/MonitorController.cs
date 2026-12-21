@@ -76,8 +76,7 @@ namespace CodexDesktopPet
 
         private void CheckMonitorGesture()
         {
-            Preview(0, false);
-            SetFrame(9, 3);
+            HoldPose(9,3);
             StartGlasses();
             for (int i=0; i<animations["sunglasses"].Frames.Length; i++)
                 AdvanceGlasses(glassesNext);
@@ -104,11 +103,13 @@ namespace CodexDesktopPet
             if (!show)
             {
                 if (monitor != null) monitor.Suspend();
+                RefreshPolling(false);
                 return;
             }
             if (monitor == null) monitor = new BubbleWindow(window, petImage);
             KeepVisible();
             monitor.Present();
+            RefreshPolling(false);
         }
     }
 }

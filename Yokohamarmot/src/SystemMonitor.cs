@@ -25,6 +25,7 @@ namespace CodexDesktopPet
         [DllImport("kernel32.dll")] static extern bool GetSystemPowerStatus(out Power power);
         [DllImport("kernel32.dll")] static extern ulong GetTickCount64();
 
+        private readonly DesktopStatus desktop=new DesktopStatus();
         private long lastIdle, lastTotal;
         private bool sampled;
         internal static string Cpu(long idle, long total)
@@ -46,37 +47,80 @@ namespace CodexDesktopPet
         {
             return (bytes / 1073741824.0).ToString("F1", CultureInfo.InvariantCulture);
         }
-        private static string ReadWsl()
-        {
-            Process[] vm = Process.GetProcessesByName("vmmemWSL");
-            foreach (Process p in vm) p.Dispose();
-            return vm.Length > 0 ? "Running" : "Not detected";
-        }
+        [StructLayout(LayoutKind.Sequential)]
+        private struct LastInput { public uint Size, Time; }
+        [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LastInput info);
 
-        // One background reader per visible session. Kernel time includes idle time.
-        internal string[] Read()
+        internal Sample Read(Trigger needed, bool display)
         {
-            string[] values = { "--", "--", "--", "--", Uptime(GetTickCount64()), "--" };
-            long idle, kernel, user;
-            if (GetSystemTimes(out idle, out kernel, out user))
+            var result=new Sample();
+            if (display || (needed & Trigger.Disk)!=0)
             {
-                if (sampled) values[0] = Cpu(idle-lastIdle, kernel+user-lastTotal);
-                lastIdle = idle;
-                lastTotal = kernel+user;
-                sampled = true;
+                if(display)
+                {
+                    needed |= Trigger.Poll & ~Trigger.Break;
+                    result.Text=new[] { "--", "--", "--", "--", Uptime(GetTickCount64()), "--" };
+                }
+                try
+                {
+                    var drive=new DriveInfo("C");
+                    long freeSpace=drive.AvailableFreeSpace;
+                    if(display) result.Text[2]=GB((ulong)freeSpace)+" GB FREE";
+                    result.LowDisk=freeSpace<10L*1024*1024*1024;
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
             }
-            var memory = new Memory { Length = (uint)Marshal.SizeOf(typeof(Memory)) };
-            if (GlobalMemoryStatusEx(ref memory) && memory.Total >= memory.Available)
-                values[1] = GB(memory.Total-memory.Available) + " / " + GB(memory.Total) + " GB";
-            try { values[2] = GB((ulong)new DriveInfo("C").AvailableFreeSpace) + " GB FREE"; }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
+            long idle,kernel,user;
+            if ((needed & Trigger.Cpu)!=0 && GetSystemTimes(out idle,out kernel,out user))
+            {
+                long busyTotal=kernel+user-lastTotal, free=idle-lastIdle;
+                if (sampled && busyTotal>0 && free>=0 && free<=busyTotal)
+                {
+                    result.Cpu=100.0*(busyTotal-free)/busyTotal;
+                    if (display) result.Text[0]=Cpu(free,busyTotal);
+                }
+                lastIdle=idle;
+                lastTotal=kernel+user;
+                sampled=true;
+            }
+            else sampled=false;
+            var memory=new Memory { Length=(uint)Marshal.SizeOf(typeof(Memory)) };
+            if ((needed & Trigger.Memory)!=0 && GlobalMemoryStatusEx(ref memory) &&
+                memory.Total>0 && memory.Total>=memory.Available)
+            {
+                ulong used=memory.Total-memory.Available;
+                result.Memory=100.0*used/memory.Total;
+                if (display) result.Text[1]=GB(used)+" / "+GB(memory.Total)+" GB";
+            }
             Power power;
-            if (GetSystemPowerStatus(out power)) values[3] = Battery(power.Flags, power.Percent);
-            try { values[5] = ReadWsl(); }
-            catch (InvalidOperationException) { }
-            catch (System.ComponentModel.Win32Exception) { }
-            return values;
+            if ((needed & Trigger.Battery)!=0 && GetSystemPowerStatus(out power))
+            {
+                if ((power.Flags & 128)==0 && power.AC<=1)
+                {
+                    result.Plugged=power.AC==1;
+                    if(power.Percent<=100) result.Full=power.Percent==100;
+                }
+                result.LowBattery=EventRules.DischargingLow(power.AC,power.Flags,power.Percent);
+                if (display) result.Text[3]=Battery(power.Flags,power.Percent);
+            }
+            if ((needed & Trigger.Wsl)!=0)
+            {
+                try
+                {
+                    Process[] vm=Process.GetProcessesByName("vmmemWSL");
+                    foreach (Process p in vm) p.Dispose();
+                    result.Wsl=vm.Length>0;
+                    if (display) result.Text[5]=vm.Length>0 ? "Running" : "Not detected";
+                }
+                catch (InvalidOperationException) { }
+                catch (System.ComponentModel.Win32Exception) { }
+            }
+            var input=new LastInput { Size=(uint)Marshal.SizeOf(typeof(LastInput)) };
+            if ((needed & Trigger.Break)!=0 && GetLastInputInfo(ref input))
+                result.IdleMs=unchecked((uint)Environment.TickCount-input.Time);
+            desktop.Fill(result);
+            return result;
         }
     }
 }

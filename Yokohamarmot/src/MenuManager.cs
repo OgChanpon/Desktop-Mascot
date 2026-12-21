@@ -70,7 +70,6 @@ namespace CodexDesktopPet
             keyboardItem=CheckItem("キー入力",typingEnabled);
             keyboardItem.Click += delegate { SetKeyboard(keyboardItem.IsChecked); StartIdle(); Save(); };
             contextMenu.Opened += delegate { walk.IsChecked=walkingEnabled; };
-            contextMenu.Items.Add(walk);
             contextMenu.Items.Add(movement);
             var rotateMenu=Item("回転モード");
             for(int i=0;i<rotationLabels.Length;i++)
@@ -87,7 +86,8 @@ namespace CodexDesktopPet
                 rotateMenu.Items.Add(entry);
             }
             contextMenu.Items.Add(rotateMenu);
-            contextMenu.Items.Add(keyboardItem);
+            contextMenu.Items.Add(new Separator());
+            contextMenu.Items.Add(walk);
         }
 
         private void BuildMenus()
@@ -95,13 +95,13 @@ namespace CodexDesktopPet
             contextMenu = new ContextMenu();
             window.ContextMenu = contextMenu;
             MenuItem resume = Item("自動に戻す");
-            resume.Click += delegate { StartIdle(); };
+            resume.Click += delegate { StartIdle(); ScheduleGesture(); };
             contextMenu.Items.Add(resume);
-            MenuItem demo = Item("順番に再生");
-            demo.Click += delegate { Preview(0, true); };
+            MenuItem demo = Item("シャッフル再生");
+            demo.Click += delegate { StartShuffle(); };
             contextMenu.Items.Add(demo);
             MenuItem neutral = Item("正面で静止");
-            neutral.Click += delegate { Preview(0, false); SetFrame(0,6); };
+            neutral.Click += delegate { HoldPose(0,6); };
             contextMenu.Items.Add(neutral);
             MenuItem motions = Item("動作を選ぶ");
             contextMenu.Items.Add(motions);
@@ -157,16 +157,30 @@ namespace CodexDesktopPet
                 int index=i;
                 MenuItem look=Item(compass[i]);
                 looks.Items.Add(look);
-                look.Click += delegate { Preview(0,false); SetFrame(9+index/8,index%8); };
+                look.Click += delegate { HoldPose(9+index/8,index%8); };
             }
             contextMenu.Items.Add(new Separator());
-            AddPreferences();
             MenuItem track=CheckItem("マウスを目で追う",follow);
             track.Click += delegate { follow=track.IsChecked; StartIdle(); Save(); };
-            contextMenu.Items.Add(track);
-            MenuItem gestures=CheckItem("ランダムな仕草",autoActions);
-            gestures.Click += delegate { autoActions=gestures.IsChecked; StartIdle(); Save(); };
+            MenuItem gestures=Item("ランダムな仕草");
+            string[] levels={"多い","普通","少ない","かなり少ない","オフ"};
+            for(int i=0;i<levels.Length;i++)
+            {
+                int level=i;
+                var item=CheckItem(levels[i],gestureLevel==level);
+                item.Click+=delegate {
+                    gestureLevel=level;
+                    foreach(MenuItem other in gestures.Items) other.IsChecked=other==item;
+                    ScheduleGesture();
+                    Save();
+                };
+                gestures.Items.Add(item);
+            }
             contextMenu.Items.Add(gestures);
+            AddPreferences();
+            contextMenu.Items.Add(track);
+            contextMenu.Items.Add(keyboardItem);
+            contextMenu.Items.Add(new Separator());
             MenuItem quit=Item(Labels.Exit);
             quit.Click += delegate { window.Close(); };
             contextMenu.Items.Add(quit);

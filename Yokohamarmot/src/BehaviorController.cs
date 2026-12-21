@@ -35,26 +35,18 @@ namespace CodexDesktopPet
             return x*x + y*y <= 1;
         }
 
-        // 基本動作と追加動作を各1回ずつ選ぶ。視線固定用の行は対象外。
-        private readonly List<string> remainingActions = new List<string>();
-        private string previousAction;
+        private int gestureLevel=1;
+        private long nextGesture;
+        private readonly List<string> gesturesPool=new List<string>();
 
+        private void ScheduleGesture()
+        {
+            nextGesture=GesturePolicy.Next(random,gestureLevel,clock.ElapsedMilliseconds);
+        }
         private void StartRandomAction()
         {
-            if (remainingActions.Count == 0)
-            {
-                remainingActions.AddRange(names);
-                foreach (Motion motion in extras) remainingActions.Add(motion.id);
-            }
-
-            int index = random.Next(remainingActions.Count);
-            // 周回の境界でも直前と同じ動作を避ける。
-            if (remainingActions.Count > 1 && remainingActions[index] == previousAction)
-                index = (index + random.Next(1, remainingActions.Count)) % remainingActions.Count;
-
-            previousAction = remainingActions[index];
-            remainingActions.RemoveAt(index);
-            StartAction(previousAction, 1);
+            StartAction(GesturePolicy.Pick(random,gesturesPool),1);
+            ScheduleGesture();
         }
 
         // 自動抽選の走りはその場で1周。散歩・手動の走りだけが座標を更新する。
@@ -65,20 +57,14 @@ namespace CodexDesktopPet
 
         private void CheckRandomActions()
         {
-            var seen = new HashSet<string>();
-            string last = null;
-            for (int pass = 0; pass < 3; ++pass)
+            var seen=new HashSet<string>();
+            foreach (string id in gesturesPool)
             {
-                seen.Clear();
-                for (int i = 0; i < animations.Count; ++i)
-                {
-                    StartRandomAction();
-                    if (!seen.Add(currentAnimation) || currentAnimation == last ||
-                        animationLoops != 1 || IsMoving || manual || preview)
-                        throw new InvalidOperationException("Random action: " + currentAnimation);
-                    last = currentAnimation;
-                }
+                if (!seen.Add(id) || !animations.ContainsKey(id)) throw new InvalidOperationException(id);
+                StartAction(id,1);
+                if (IsMoving || manual || preview) throw new InvalidOperationException(id);
             }
+            if (seen.Count!=32) throw new InvalidOperationException("Motion count");
             StartIdle();
         }
 
@@ -120,6 +106,7 @@ namespace CodexDesktopPet
                 Save();
                 return;
             }
+            ScheduleGesture();
             lastTickAt=DateTime.UtcNow;
             ScheduleNext();
             timer.Start();
@@ -129,7 +116,7 @@ namespace CodexDesktopPet
         {
             bool moving=IsMoving ||
                 (mode==Chase && walkingEnabled && animationLoops==-1 && !manual && !typingNow && !preview);
-            int delay=(dragging || contextMenu.IsOpen) ? 100 : TickPolicy.Delay(moving,preview && demoRow<0,
+            int delay=(dragging || contextMenu.IsOpen) ? 100 : TickPolicy.Delay(moving,preview && demoMotion==null,
                 (nextFrameAt-DateTime.UtcNow).TotalMilliseconds);
             if (glasses != null && !dragging && !contextMenu.IsOpen)
                 delay = TickPolicy.Delay(false, false, (glassesNext-DateTime.UtcNow).TotalMilliseconds);
@@ -156,12 +143,17 @@ namespace CodexDesktopPet
                 AdvancePreview(now);
                 return;
             }
-            if(!manual && typingEnabled && now<typingUntil)
+            PlayPending();
+            if(!manual && typingEnabled && now<typingUntil && !eventPlaying)
             {
-                // 入力イベントごとに終了時刻だけ延長し、アニメーションは途中で巻き戻さない。
-                if(!typingNow) { StartAction("thinking",-1); typingNow=true; }
+                string target=inputRate.Fast(clock.ElapsedMilliseconds) ? "fast-typing" : "thinking";
+                if(!typingNow || currentAnimation!=target) { StartAction(target,-1); typingNow=true; }
             }
             else if(typingNow) StartIdle();
+
+            if(!manual && !typingNow && !eventPlaying && animationLoops==-1 &&
+               clock.ElapsedMilliseconds>=nextGesture)
+                StartRandomAction();
 
             // 追従モードではカーソルが離れた時点で移動を再開する。
             if(!typingNow && !manual && walkingEnabled && mode==Chase && animationLoops==-1 && currentAnimation=="idle")
@@ -179,7 +171,12 @@ namespace CodexDesktopPet
                 {
                     if (animationLoops == -1) frameIndex = 0;
                     else if (animationLoops > 1) { animationLoops--; frameIndex = 0; }
-                    else { StartIdle(); return; }
+                    else
+                    {
+                        if(currentAnimation=="hello" && walkingEnabled && mode==SixteenWay) StartWalk();
+                        else StartIdle();
+                        return;
+                    }
                 }
 
                 animation = animations[currentAnimation];
@@ -198,8 +195,7 @@ namespace CodexDesktopPet
             if (!typingNow && now >= modeDeadline)
             {
                 if (currentAnimation == "idle") {
-                    if(autoActions && (!walkingEnabled || random.Next(2)==0)) StartRandomAction();
-                    else if(walkingEnabled) StartWalk();
+                    if(walkingEnabled) StartWalk();
                     else StartIdle();
                 }
                 else if (currentAnimation == "left" || currentAnimation == "right") StartIdle();

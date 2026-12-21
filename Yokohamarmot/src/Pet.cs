@@ -14,7 +14,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Forms = System.Windows.Forms;
 using Drawing = System.Drawing;
-[assembly: AssemblyVersion("1.1.19.0")]
+[assembly: AssemblyVersion("1.3.4.0")]
 
 namespace CodexDesktopPet
 {
@@ -23,6 +23,8 @@ namespace CodexDesktopPet
         [STAThread]
         private static int Main(string[] args)
         {
+            if (args.Length>0 && args[0].StartsWith("--",StringComparison.Ordinal) && args[0]!="--self-test")
+                return EventSignals.Send(EventRules.Parse(args));
             bool selfTest = Array.Exists(args, delegate(string value) { return value == "--self-test"; });
             bool created;
             string mutexName = selfTest ? "Local\\YokohamarmotSelfTest" + ProcessId() : "Local\\Yokohamarmot";
@@ -82,6 +84,9 @@ namespace CodexDesktopPet
             lookRadius = ReadNumber(config, "cursorLookRadius", 460.0);
             walkingEnabled = ReadBool(config, "startWalking", true);
             BuildAnimations();
+            gesturesPool.AddRange(names);
+            foreach (Motion motion in extras) gesturesPool.Add(motion.id);
+            RegisterReactions();
             BuildWindow(LoadAtlas(), ReadBool(config, "alwaysOnTop", true));
             BuildTrayIcon();
             Restore();
@@ -95,7 +100,6 @@ namespace CodexDesktopPet
             application.MainWindow = window;
             application.SessionEnding += delegate { Save(); };
             StartIdle();
-            if(!selfTest && walkingEnabled && mode==SixteenWay) StartWalk();
             window.IsVisibleChanged += VisibilityChanged;
             timer.Tick += OnTick;
 
@@ -105,11 +109,14 @@ namespace CodexDesktopPet
             HwndSource.FromHwnd(windowHandle).AddHook(InputMessage);
             if(trayClickThroughItem.Checked) SetClickThrough(true);
             if(typingEnabled) SetKeyboard(true);
+            SetupEvents();
             if (selfTest)
             {
                 window.Opacity = 0.0;
                 CheckRandomActions();
+                CheckShuffle();
                 CheckMonitorGesture();
+                CheckEventActions();
                 for(int r=0;r<TrackCount;r++)
                     for(int c=0;c<Count(r);c++) SetFrame(r,TrackFrame(r,c));
                 SetFrame(0,0);
@@ -167,6 +174,7 @@ namespace CodexDesktopPet
         private void OnClosed(object sender, EventArgs args)
         {
             Save();
+            StopEvents();
             CancelMonitorClick();
             window.IsVisibleChanged -= VisibilityChanged;
             timer.Stop();
