@@ -60,24 +60,214 @@ namespace CodexDesktopPet
             return IntPtr.Zero;
         }
 
+        private bool pressing;
+        private Point pressedAt, original, lastPointer;
+        private long movedAt, placedUntil, petUntil, hoverUntil;
+        private double lastStrokeX, placedOffset;
+        private IntPtr placedOn;
+        private bool onHead;
+        private readonly HandCursors hands=new HandCursors();
+        private readonly Approach approach=new Approach();
+        private readonly Queue<KeyValuePair<long,Point>> history=new Queue<KeyValuePair<long,Point>>();
+        private readonly StrokeCounter strokes=new StrokeCounter();
+
+        private Point CursorDip()
+        {
+            var p=Forms.Cursor.Position;
+            var source=PresentationSource.FromVisual(window);
+            if(source==null || source.CompositionTarget==null) return lastPointer;
+            return source.CompositionTarget.TransformFromDevice.Transform(new Point(p.X,p.Y));
+        }
+
+        private bool CanPet
+        {
+            get { return petting && !preview && !manual && !eventPlaying && !typingNow && !clickOpen &&
+                !contextMenu.IsOpen && !trayClickThroughItem.Checked && !pressing &&
+                (life==Life.Free || life==Life.Travel || life==Life.Cuddle); }
+        }
+
+        private void LeaveHead()
+        {
+            strokes.Reset();
+            hoverUntil=0;
+            onHead=false;
+            window.Cursor=null;
+        }
+
+        private void TouchHead(Point mouse,long now)
+        {
+            double x=(mouse.X-CentreX)/scale, y=(mouse.Y-SoleY)/scale+96;
+            if(!CanPet || !PointerRules.Head(x,y))
+            {
+                if(onHead) LeaveHead();
+                return;
+            }
+            if(!onHead)
+            {
+                lastStrokeX=x;
+                onHead=true;
+                hoverUntil=now+650;
+            }
+            if(Math.Abs(x-lastStrokeX)>=5)
+            {
+                hoverUntil=now+650;
+                lastStrokeX=x;
+                if(life==Life.Cuddle) petUntil=now+1000;
+            }
+            if(life!=Life.Cuddle && strokes.Add(x,now))
+            {
+                petUntil=now+1100;
+                Enter(Life.Cuddle,"petted");
+            }
+            window.Cursor=hands.Get(life==Life.Cuddle?1:0);
+        }
+
+        private bool Interact()
+        {
+            long now=clock.ElapsedMilliseconds;
+            if(onHead && (!CanPet || !window.IsMouseOver)) LeaveHead();
+            if(preview || manual || typingNow || eventPlaying || trayClickThroughItem.Checked ||
+               (typingEnabled && DateTime.UtcNow<typingUntil) ||
+               (life!=Life.Free && life!=Life.Travel && life!=Life.Ground && life!=Life.Visit))
+            {
+                approach.Reset();
+                return false;
+            }
+            Point mouse=CursorDip();
+            bool fast=approach.Sample(mouse.X,mouse.Y,CentreX,SoleY-96*scale,now);
+            if(fast && currentAnimation!="panic")
+            {
+                LeaveHead();
+                if(mode==Flee && walkingEnabled && now>=placedUntil) Enter(Life.Escape,"panic");
+                else StartAction("panic",1);
+                return true;
+            }
+            if(onHead && now<hoverUntil && pending.Count==0 && (life==Life.Travel || animationLoops==-1))
+            {
+                if(life==Life.Travel || IsMoving) StartIdle();
+                SetFrame(0,6);
+                return true;
+            }
+            return false;
+        }
+
+        private void Remember(Point mouse,long now)
+        {
+            if(history.Count>0 && now-movedAt>100)
+            {
+                history.Clear();
+                history.Enqueue(new KeyValuePair<long,Point>(now-100,lastPointer));
+            }
+            while(history.Count>0 && now-history.Peek().Key>100) history.Dequeue();
+            history.Enqueue(new KeyValuePair<long,Point>(now,mouse));
+            if(mouse!=lastPointer) { movedAt=now; lastPointer=mouse; }
+        }
+
+        private void PlacePet()
+        {
+            ResumeLife();
+            placedUntil=clock.ElapsedMilliseconds+10000;
+            escapeReady=placedUntil;
+            PlanDrop();
+            scanAt=0;
+            ScanPlatforms();
+            double best=14*scale;
+            Ledge nearest=Floor;
+            foreach(Ledge p in platforms)
+            {
+                double d=Math.Abs(SoleY-p.Y);
+                if(!p.Contains(CentreX) || d>best) continue;
+                nearest=p; best=d;
+            }
+            placedOn=nearest.Id;
+            if(placedOn!=IntPtr.Zero)
+            {
+                placedOffset=CentreX-nearest.Origin;
+                Put(CentreX,nearest.Y);
+            }
+            Save();
+        }
+
+        private void TrackPlacement()
+        {
+            if(placedOn==IntPtr.Zero || life==Life.Cuddle) return;
+            if(!rideWindows || (walkingEnabled && clock.ElapsedMilliseconds>=placedUntil))
+            { placedOn=IntPtr.Zero; return; }
+            ScanPlatforms();
+            foreach(Ledge p in platforms)
+                if(p.Id==placedOn && p.Contains(p.Origin+placedOffset))
+                {
+                    Put(p.Origin+placedOffset,p.Y);
+                    return;
+                }
+            IntPtr old=placedOn;
+            placedOn=IntPtr.Zero;
+            if(walkingEnabled && !manual && !preview && !eventPlaying && !typingNow)
+                Drop(0,0,old);
+        }
+
         private void OnMouseLeftButtonDown(object sender, MouseButtonEventArgs args)
         {
             clickDelay.Stop();
-            if (args.ClickCount >= 2) { StartAction("jump", 1); manual=true; return; }
-            double x = window.Left, y = window.Top;
-            var cursor = Forms.Cursor.Position;
-            dragging = true;
-            try { window.DragMove(); }
-            finally { dragging = false; KeepVisible(); Save(); }
-            var released = Forms.Cursor.Position;
-            var tolerance = Forms.SystemInformation.DragSize;
-            if (window.IsVisible && !trayClickThroughItem.Checked &&
-                Math.Abs(x-window.Left) < SystemParameters.MinimumHorizontalDragDistance &&
-                Math.Abs(y-window.Top) < SystemParameters.MinimumVerticalDragDistance &&
-                Math.Abs(cursor.X-released.X)*2 <= tolerance.Width &&
-                Math.Abs(cursor.Y-released.Y)*2 <= tolerance.Height)
-                clickDelay.Start();
-            if (!manual && !typingNow && animationLoops == -1) modeDeadline = DateTime.UtcNow.AddSeconds(4);
+            LeaveHead();
+            approach.Reset();
+            if(args.ClickCount>=2) { StartAction("jump",1); manual=true; return; }
+            original=new Point(window.Left,window.Top);
+            lastPointer=pressedAt=CursorDip();
+            movedAt=clock.ElapsedMilliseconds;
+            history.Clear();
+            Remember(pressedAt,movedAt);
+            pressing=window.CaptureMouse();
+        }
+
+        private void PointerMove(object sender, MouseEventArgs args)
+        {
+            long now=clock.ElapsedMilliseconds;
+            if(!pressing)
+            {
+                TouchHead(CursorDip(),now);
+                return;
+            }
+            Point mouse=CursorDip();
+            Remember(mouse,now);
+            Vector move=mouse-pressedAt;
+            if(!dragging)
+            {
+                if(Math.Abs(move.X)<SystemParameters.MinimumHorizontalDragDistance &&
+                   Math.Abs(move.Y)<SystemParameters.MinimumVerticalDragDistance) return;
+                dragging=true;
+                placedOn=IntPtr.Zero;
+                placedUntil=0;
+                window.Cursor=hands.Get(2);
+                if(clickOpen) { CancelMonitorClick(); UpdateMonitor(); }
+                Enter(Life.Held,"dangling");
+            }
+            window.Left=original.X+move.X;
+            window.Top=original.Y+move.Y;
+            KeepVisible();
+        }
+
+        private void ReleasePointer(bool normal)
+        {
+            if(!pressing) return;
+            pressing=false;
+            if(window.IsMouseCaptured) window.ReleaseMouseCapture();
+            if(dragging)
+            {
+                dragging=false;
+                window.Cursor=null;
+                long now=clock.ElapsedMilliseconds;
+                var first=history.Peek();
+                Vector delta=lastPointer-first.Value;
+                long ms=now-first.Key;
+                if(normal && PointerRules.Throw(delta.X,delta.Y,ms,now-movedAt))
+                {
+                    Vector velocity=delta*(1000.0/Math.Max(30,ms));
+                    Drop(Flight.Limit(velocity.X*0.5,850),Flight.Limit(velocity.Y*0.45,680),IntPtr.Zero);
+                }
+                else PlacePet();
+            }
+            else if(normal && window.IsVisible && !trayClickThroughItem.Checked) clickDelay.Start();
         }
 
         private void SetClickThrough(bool enabled)

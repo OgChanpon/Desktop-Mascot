@@ -7,8 +7,79 @@ internal static class EventTests
     {
         if (!ok) throw new Exception("Failed: "+name);
     }
+    private static void CheckMovement()
+    {
+        var floor=new Ledge(IntPtr.Zero,0,1200,950,0);
+        var ledges=new System.Collections.Generic.List<Ledge>();
+        ledges.Add(new Ledge(new IntPtr(1),300,500,650,280));
+        ledges.Add(new Ledge(new IntPtr(2),300,500,640,280));
+        Ledge hit;
+        var f=new Flight(400,200,0,0,IntPtr.Zero);
+        Expect(f.Step(1,floor,180,ledges,out hit) && hit.Id.ToInt32()==2 && f.Y==640,"nearest ledge");
+        f=new Flight(400,640,0,0,hit.Id);
+        Expect(f.Step(1,floor,180,ledges,out hit) && f.Y==650,"ignore previous ledge");
+        f=new Flight(600,200,0,0,IntPtr.Zero);
+        Expect(f.Step(2,floor,180,ledges,out hit) && f.Y==950,"miss");
+        f=new Flight(5,400,-750,0,IntPtr.Zero);
+        f.Step(.02,floor,180,ledges,out hit);
+        Expect(f.Wall && f.Vx>0 && f.Vy<0 && f.X>=0,"wall jump");
+        Expect(Flight.Jump(200,810,180,ledges[1],out f) &&
+               f.Step(2,floor,180,ledges,out hit) && hit.Id.ToInt32()==2,"ballistic jump");
+        Expect(!Flight.Jump(200,950,180,ledges[1],out f),"too high");
+        var strokes=new StrokeCounter();
+        Expect(!strokes.Add(0,0) && !strokes.Add(5,100) && !strokes.Add(35,200) &&
+               !strokes.Add(0,400) && strokes.Add(35,600),"three passes");
+        Expect(!strokes.Add(0,900) && !strokes.Add(30,1000) && !strokes.Add(0,3500) &&
+               !strokes.Add(30,3600) && !strokes.Add(0,3700),"slow stroke");
+        Expect(strokes.Add(30,6000),"inclusive 2.5 seconds");
+        Expect(PointerRules.Head(0,-96) && PointerRules.Head(-60,-53) &&
+               !PointerRules.Head(0,-104) && !PointerRules.Head(76,-53),"hat and forehead");
+        Expect(PointerRules.Throw(120,0,100,0) && PointerRules.Throw(-70,90,100,5),"fast release");
+        Expect(!PointerRules.Throw(60,0,100,2) && !PointerRules.Throw(120,0,100,70) &&
+               !PointerRules.Throw(0,20,10,0),"gentle, paused and jitter");
+        int[] timing={280,110,110,140,140,320};
+        int remaining;
+        Expect(IdlePose.Stage(279,timing,out remaining)==0 && remaining==1 &&
+               IdlePose.Stage(280,timing,out remaining)==1 && IdlePose.Stage(499,timing,out remaining)==1 &&
+               IdlePose.Stage(500,timing,out remaining)==0 && IdlePose.Stage(780,timing,out remaining)==2 &&
+               IdlePose.Stage(1100,timing,out remaining)==0,"idle rhythm");
+        byte[] pixels=new byte[192*208*4];
+        for(int i=0;i<pixels.Length;i++) pixels[i]=(byte)(i/768);
+        var high=IdlePose.Compose(pixels,1);
+        var low=IdlePose.Compose(pixels,2);
+        for(int i=0;i<pixels.Length;i++)
+        {
+            int y=i/768;
+            if(y>=191) Expect(high[i]==y && low[i]==y,"fixed feet");
+            if(y>=10 && y<=95) Expect(high[i]==y+4 && low[i]==y-1,"rigid face");
+        }
+        Expect(high[130*768]==133,"shoulder rise");
+        var approach=new Approach();
+        Expect(!approach.Sample(240,0,0,0,0) && approach.Sample(100,0,0,0,100),"rapid approach");
+        Expect(!approach.Sample(240,0,0,0,200) && !approach.Sample(80,0,0,0,300),"cooldown");
+        Expect(!approach.Sample(240,0,0,0,10000) && approach.Sample(80,0,0,0,10100),"cooldown ends");
+        approach=new Approach();
+        Expect(!approach.Sample(240,0,0,0,0) && !approach.Sample(240,0,160,0,100),"pet moved");
+        Expect(!approach.Sample(165,0,0,0,200) && !approach.Sample(139,0,0,0,300)
+               && approach.Gentle,"slow approach");
+        Console.WriteLine("Pointer, throw, head, stroking, breathing and cooldown: OK");
+    }
+
     internal static void Run()
     {
+        CheckMovement();
+        var warm=new EventRules();
+        var vm=new Sample { Wsl=true, WslClients=new[]{21} };
+        Expect(warm.Check(Trigger.Wsl,vm,0)==0,"ignore existing shells");
+        vm.WslClients=new[]{21,32};
+        Expect(warm.Check(Trigger.Wsl,vm,2000)==Trigger.Wsl,"warm VM client");
+        vm.WslClients=new[]{32,21,42};
+        Expect(warm.Check(Trigger.Wsl,vm,4000)==0,"debounce");
+        vm.WslClients=new[]{32};
+        for(int t=6000;t<=12000;t+=2000) Expect(warm.Check(Trigger.Wsl,vm,t)==0,"client exit");
+        vm.WslClients=new[]{55};
+        Expect(warm.Check(Trigger.Wsl,vm,14000)==Trigger.Wsl,"new PID same count");
+        Console.WriteLine("Gravity, ledges, petting and WSL clients: OK");
         var r=new EventRules();
         var s=new Sample { Cpu=90, Memory=90, LowBattery=true, Wsl=true, IdleMs=0 };
         Expect(r.Check(Trigger.None,s,0)==0,"opt-in");

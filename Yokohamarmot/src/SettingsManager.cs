@@ -54,6 +54,8 @@ namespace CodexDesktopPet
                 window.Left = ReadNumber(data,"left",window.Left);
                 window.Top = ReadNumber(data,"top",window.Top);
                 KeepVisible();
+                rideWindows=ReadBool(data,"rideWindows",true);
+                petting=ReadBool(data,"petting",true);
                 walkingEnabled = ReadBool(data,"walk",walkingEnabled);
                 trayTopmostItem.Checked = window.Topmost = ReadBool(data,"topmost",window.Topmost);
                 trayClickThroughItem.Checked = ReadBool(data,"through",false);
@@ -74,7 +76,7 @@ namespace CodexDesktopPet
             {
                 string json = new JavaScriptSerializer().Serialize(new {
                     left=window.Left, top=window.Top, scale=scale, mode=mode, rotation=rotation,
-                    walk=walkingEnabled, topmost=window.Topmost, through=trayClickThroughItem.Checked,
+                    walk=walkingEnabled, rideWindows=rideWindows, petting=petting, topmost=window.Topmost, through=trayClickThroughItem.Checked,
                     follow=follow, gestureLevel=gestureLevel, keyboard=typingEnabled
                 });
                 if(json == lastSaved) { savedLeft=window.Left; savedTop=window.Top; return; }

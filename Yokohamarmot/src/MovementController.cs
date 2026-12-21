@@ -50,10 +50,10 @@ namespace CodexDesktopPet
         private bool firstWalk=true;
         private int walkDirection = -1;
         private bool walkingEnabled;
-        private readonly string[] modes = { "水平", "16方向", "マウス追跡" };
+        private readonly string[] modes = { "水平", "16方向", "マウス追跡", "マウス逃走", "自律移動" };
         // 保存済みのモード番号を維持する。旧垂直(1)・4方向(2)・8方向(3)は16方向へ移行。
-        private const int Horizontal=0, SixteenWay=4, Chase=5;
-        private readonly int[] modeIds = { Horizontal, SixteenWay, Chase };
+        private const int Horizontal=0, SixteenWay=4, Chase=5, Flee=6, Autonomous=7;
+        private readonly int[] modeIds = { Horizontal, SixteenWay, Chase, Flee, Autonomous };
         private int mode=SixteenWay;
         private double vx = -1, vy;
         private static double Bound(double n,double low,double high)

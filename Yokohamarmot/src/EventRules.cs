@@ -18,6 +18,7 @@ namespace CodexDesktopPet
     {
         public double Cpu = -1, Memory = -1;
         public bool? Wsl, Plugged, Full, Network, Docker, Media;
+        public int[] WslClients;
         public bool LowDisk;
         public bool LowBattery;
         public long IdleMs = -1;
@@ -29,6 +30,8 @@ namespace CodexDesktopPet
     {
         private long last=-1, hot, active;
         private bool? wsl, connected, plugged, full, docker, playing;
+        private int[] clients;
+        private long wslReady;
         private long diskReady, mediaReady;
         private static bool Rising(ref bool? old,bool? current)
         {
@@ -43,7 +46,7 @@ namespace CodexDesktopPet
         {
             if ((t & Trigger.Cpu)!=0) { hot=0; cpuReady=0; }
             if ((t & Trigger.Memory)!=0) memoryReady=0;
-            if ((t & Trigger.Wsl)!=0) wsl=null;
+            if ((t & Trigger.Wsl)!=0) { wsl=null; clients=null; wslReady=0; }
             if ((t & Trigger.Battery)!=0) batteryReady=0;
             if ((t & Trigger.Break)!=0) active=0;
         }
@@ -55,6 +58,7 @@ namespace CodexDesktopPet
             if (elapsed < 0 || elapsed > 5000)
             {
                 active=hot=elapsed=0;
+                clients=null;
                 wsl=connected=plugged=full=docker=playing=null;
             }
             Trigger result=Trigger.None;
@@ -105,7 +109,17 @@ namespace CodexDesktopPet
             }
             if ((enabled & Trigger.Wsl)!=0 && sample.Wsl.HasValue)
             {
-                if (wsl==false && sample.Wsl==true) result|=Trigger.Wsl;
+                // WezTerm can spawn a new client against a VM already kept alive by Docker.
+                bool started=wsl==false && sample.Wsl==true;
+                if(clients!=null && sample.WslClients!=null)
+                    foreach(int pid in sample.WslClients)
+                        if(Array.IndexOf(clients,pid)<0) { started=true; break; }
+                if(sample.WslClients!=null) clients=sample.WslClients;
+                if(started && now>=wslReady)
+                {
+                    result|=Trigger.Wsl;
+                    wslReady=now+10000;
+                }
                 wsl=sample.Wsl;
             }
             if ((enabled & Trigger.Break)==0 || sample.IdleMs<0 || sample.IdleMs>=300000)

@@ -120,6 +120,7 @@ namespace CodexDesktopPet
             preview=true;
             demoMotion=null;
             SetFrame(row,col);
+            Breathe(true);
             if(timer.IsEnabled) ScheduleNext();
         }
 
@@ -179,7 +180,9 @@ namespace CodexDesktopPet
         private void SetAnimation(string name, int loops)
         {
             eventPlaying = false;
-            glasses = null; // An explicit new action supersedes the monitor gesture.
+            if(glasses!=null) { CancelMonitorClick(); UpdateMonitor(); }
+            Breathe(false);
+            life=Life.Free;
             preview=false;
             demoMotion=null;
             if(name!="left" && name!="right") turn.Angle=0;

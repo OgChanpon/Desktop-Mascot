@@ -25,6 +25,23 @@ namespace CodexDesktopPet
         [DllImport("kernel32.dll")] static extern bool GetSystemPowerStatus(out Power power);
         [DllImport("kernel32.dll")] static extern ulong GetTickCount64();
 
+        private static int[] WslClients()
+        {
+            int session;
+            using(Process self=Process.GetCurrentProcess()) session=self.SessionId;
+            var ids=new System.Collections.Generic.List<int>();
+            foreach(Process p in Process.GetProcessesByName("wsl"))
+            {
+                using(p)
+                {
+                    try { if(p.SessionId==session) ids.Add(p.Id); }
+                    catch(InvalidOperationException) { }
+                    catch(System.ComponentModel.Win32Exception) { }
+                }
+            }
+            return ids.ToArray();
+        }
+
         private readonly DesktopStatus desktop=new DesktopStatus();
         private long lastIdle, lastTotal;
         private bool sampled;
@@ -111,6 +128,7 @@ namespace CodexDesktopPet
                     Process[] vm=Process.GetProcessesByName("vmmemWSL");
                     foreach (Process p in vm) p.Dispose();
                     result.Wsl=vm.Length>0;
+                    result.WslClients=WslClients();
                     if (display) result.Text[5]=vm.Length>0 ? "Running" : "Not detected";
                 }
                 catch (InvalidOperationException) { }

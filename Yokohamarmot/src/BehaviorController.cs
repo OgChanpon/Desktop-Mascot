@@ -30,6 +30,7 @@ namespace CodexDesktopPet
         // カーソルが顔や胸の中央に重なるときは、方向を計算せず正面を向く。
         internal static bool FacesCursor(double dx, double dy, double size)
         {
+            if(PointerRules.Head(dx/size,dy/size)) return true;
             double x = (dx / size + 6) / 44;
             double y = (dy / size + 19) / 52;
             return x*x + y*y <= 1;
@@ -77,8 +78,10 @@ namespace CodexDesktopPet
 
         private void StartWalk()
         {
-            if (!walkingEnabled) { StartIdle(); return; }
+            if (!walkingEnabled || clock.ElapsedMilliseconds<placedUntil) { StartIdle(); return; }
             manual=false; typingNow=false;
+            if(mode==Flee) { StartIdle(); return; }
+            if(mode==Autonomous) { PickTrip(); return; }
             PickHeading();
             if(vx!=0) walkDirection=vx>0?1:-1;
             SetAnimation(walkDirection > 0 ? "right" : "left", -1);
@@ -102,10 +105,15 @@ namespace CodexDesktopPet
         {
             if (!window.IsVisible)
             {
+                LeaveHead();
+                approach.Reset();
+                Breathe(false);
                 timer.Stop();
                 Save();
                 return;
             }
+            if(preview && demoMotion==null && life==Life.Free) Breathe(true);
+            PlanDrop();
             ScheduleGesture();
             lastTickAt=DateTime.UtcNow;
             ScheduleNext();
@@ -120,12 +128,15 @@ namespace CodexDesktopPet
                 (nextFrameAt-DateTime.UtcNow).TotalMilliseconds);
             if (glasses != null && !dragging && !contextMenu.IsOpen)
                 delay = TickPolicy.Delay(false, false, (glassesNext-DateTime.UtcNow).TotalMilliseconds);
+            if(life!=Life.Free && !contextMenu.IsOpen) delay=20;
+            if(breathing) delay=(int)Math.Max(10,Math.Min(320,breathNext-clock.ElapsedMilliseconds));
             if(timer.Interval.TotalMilliseconds!=delay)
                 timer.Interval=TimeSpan.FromMilliseconds(delay);
         }
 
         private void OnTick(object sender, EventArgs args)
         {
+            if(breathing && clock.ElapsedMilliseconds>=breathNext) UpdateBreath(clock.ElapsedMilliseconds-breathStart);
             Advance();
             if(window.IsVisible) ScheduleNext();
         }
@@ -135,9 +146,22 @@ namespace CodexDesktopPet
             DateTime now = DateTime.UtcNow;
             double elapsed = Math.Min(0.1, (now - lastTickAt).TotalSeconds);
             lastTickAt = now;
-            if (dragging || contextMenu.IsOpen || !window.IsVisible) return;
+            if (contextMenu.IsOpen || !window.IsVisible || (pressing && !dragging) || clickDelay.IsEnabled) return;
+            elapsed=Math.Max(0,elapsed);
+            if(dragging) { if(life==Life.Held) Cycle(elapsed); return; }
             SavePositionIfNeeded(now);
             if (glasses != null) { AdvanceGlasses(now); return; }
+            TrackPlacement();
+            if(Interact()) return;
+            if(life!=Life.Free)
+            {
+                if(life==Life.Travel || life==Life.Visit || life==Life.Escape || life==Life.Ground)
+                {
+                    PlayPending();
+                    if(life!=Life.Free && typingEnabled && now<typingUntil) ResumeLife();
+                }
+                if(life!=Life.Free) { StepLife(elapsed); return; }
+            }
             if(preview)
             {
                 AdvancePreview(now);
@@ -151,12 +175,13 @@ namespace CodexDesktopPet
             }
             else if(typingNow) StartIdle();
 
+            if(TryLife()) return;
             if(!manual && !typingNow && !eventPlaying && animationLoops==-1 &&
                clock.ElapsedMilliseconds>=nextGesture)
                 StartRandomAction();
 
             // 追従モードではカーソルが離れた時点で移動を再開する。
-            if(!typingNow && !manual && walkingEnabled && mode==Chase && animationLoops==-1 && currentAnimation=="idle")
+            if(clock.ElapsedMilliseconds>=placedUntil && !typingNow && !manual && walkingEnabled && mode==Chase && animationLoops==-1 && currentAnimation=="idle")
             {
                 Drawing.Point cursor=Forms.Control.MousePosition;
                 Point relative=window.PointFromScreen(new Point(cursor.X,cursor.Y));
@@ -185,14 +210,14 @@ namespace CodexDesktopPet
                 if(nextFrameAt<=now) nextFrameAt=now.AddMilliseconds(duration);
             }
 
-            if (!typingNow && IsMoving && !dragging)
+            if (!typingNow && IsMoving && !dragging && clock.ElapsedMilliseconds>=placedUntil)
             {
                 MovePet(elapsed);
                 if(currentAnimation=="right" || currentAnimation=="left") Orient(elapsed);
                 if(!manual && mode==Chase && currentAnimation!="idle") modeDeadline=DateTime.MaxValue;
             }
 
-            if (!typingNow && now >= modeDeadline)
+            if (!typingNow && clock.ElapsedMilliseconds>=placedUntil && now >= modeDeadline)
             {
                 if (currentAnimation == "idle") {
                     if(walkingEnabled) StartWalk();

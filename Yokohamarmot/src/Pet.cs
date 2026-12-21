@@ -14,7 +14,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Forms = System.Windows.Forms;
 using Drawing = System.Drawing;
-[assembly: AssemblyVersion("1.3.4.0")]
+[assembly: AssemblyVersion("1.4.2.0")]
 
 namespace CodexDesktopPet
 {
@@ -116,6 +116,7 @@ namespace CodexDesktopPet
                 CheckRandomActions();
                 CheckShuffle();
                 CheckMonitorGesture();
+                CheckLife();
                 CheckEventActions();
                 for(int r=0;r<TrackCount;r++)
                     for(int c=0;c<Count(r);c++) SetFrame(r,TrackFrame(r,c));
@@ -168,12 +169,18 @@ namespace CodexDesktopPet
                 windowHandle = new WindowInteropHelper(window).Handle;
             };
             window.MouseLeftButtonDown += OnMouseLeftButtonDown;
+            window.MouseMove += PointerMove;
+            window.MouseLeave += delegate { if(!pressing) LeaveHead(); };
+            window.MouseLeftButtonUp += delegate { ReleasePointer(true); };
+            window.LostMouseCapture += delegate { ReleasePointer(false); };
             window.Closed += OnClosed;
         }
 
         private void OnClosed(object sender, EventArgs args)
         {
             Save();
+            window.Cursor=null;
+            hands.Dispose();
             StopEvents();
             CancelMonitorClick();
             window.IsVisibleChanged -= VisibilityChanged;
@@ -192,6 +199,7 @@ namespace CodexDesktopPet
             double center = window.Left + window.Width / 2.0;
             double bottom = window.Top + window.Height;
             scale = newScale;
+            scanAt=0;
             ApplyPose(shownRow,shownColumn);
             window.Width = window.Height = CanvasSide * newScale;
             petImage.Width = CellWidth * newScale;

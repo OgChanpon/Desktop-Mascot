@@ -57,6 +57,7 @@ namespace CodexDesktopPet
                 choices.Add(option);
                 movement.Items.Add(option);
                 option.Click += delegate {
+                    placedOn=IntPtr.Zero; placedUntil=0;
                     mode=choice;
                     for(int j=0;j<choices.Count;j++) choices[j].IsChecked=modeIds[j]==mode;
                     walkingEnabled=true;
@@ -88,6 +89,12 @@ namespace CodexDesktopPet
             contextMenu.Items.Add(rotateMenu);
             contextMenu.Items.Add(new Separator());
             contextMenu.Items.Add(walk);
+            var ride=CheckItem("ウィンドウに乗る",rideWindows);
+            ride.Click+=delegate { rideWindows=ride.IsChecked; scanAt=0; Save(); };
+            var stroke=CheckItem("なでる",petting);
+            stroke.Click+=delegate { petting=stroke.IsChecked; LeaveHead(); Save(); };
+            contextMenu.Items.Add(ride);
+            contextMenu.Items.Add(stroke);
         }
 
         private void BuildMenus()
@@ -236,7 +243,7 @@ namespace CodexDesktopPet
             notifyIcon.DoubleClick += delegate { ToggleVisibility(); };
             trayTopmostItem.Click += delegate { window.Topmost = trayTopmostItem.Checked; UpdateMonitor(); Save(); };
             trayClickThroughItem.Click += delegate { SetClickThrough(trayClickThroughItem.Checked); CancelMonitorClick(); UpdateMonitor(); Save(); };
-            reset.Click += delegate { ResetPosition(); Save(); };
+            reset.Click += delegate { placedOn=IntPtr.Zero; ResumeLife(); ResetPosition(); Save(); };
             exit.Click += delegate { window.Close(); };
         }
 
