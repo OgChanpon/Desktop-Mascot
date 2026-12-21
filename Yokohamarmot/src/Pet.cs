@@ -101,6 +101,7 @@ namespace CodexDesktopPet
 
 
             window.Show();
+            SetupMonitor();
             HwndSource.FromHwnd(windowHandle).AddHook(InputMessage);
             if(trayClickThroughItem.Checked) SetClickThrough(true);
             if(typingEnabled) SetKeyboard(true);
@@ -108,6 +109,7 @@ namespace CodexDesktopPet
             {
                 window.Opacity = 0.0;
                 CheckRandomActions();
+                CheckMonitorGesture();
                 for(int r=0;r<TrackCount;r++)
                     for(int c=0;c<Count(r);c++) SetFrame(r,TrackFrame(r,c));
                 SetFrame(0,0);
@@ -165,6 +167,7 @@ namespace CodexDesktopPet
         private void OnClosed(object sender, EventArgs args)
         {
             Save();
+            CancelMonitorClick();
             window.IsVisibleChanged -= VisibilityChanged;
             timer.Stop();
             if (selfTestTimer != null) selfTestTimer.Stop();

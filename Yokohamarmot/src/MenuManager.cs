@@ -108,13 +108,13 @@ namespace CodexDesktopPet
             var panel = new FrameworkElementFactory(typeof(System.Windows.Controls.Primitives.UniformGrid));
             panel.SetValue(System.Windows.Controls.Primitives.UniformGrid.ColumnsProperty, 2);
             motions.ItemsPanel = new ItemsPanelTemplate(panel);
-            var motionItems = new System.Collections.Generic.List<MenuItem>();
+            var actions = new Dictionary<string,MenuItem>();
             string[] titles = { "まばたき", "右に走る", "左に走る", Labels.Wave, Labels.Jump, Labels.Oops, Labels.Wait, Labels.Think, Labels.Review };
             for(int i=0; i<9; i++)
             {
                 int row=i;
                 MenuItem item=Item(titles[i]);
-                motionItems.Add(item);
+                actions.Add(names[row],item);
                 item.Click += delegate {
                     if(row==1 || row==2) walkDirection = row==1 ? 1 : -1;
                     StartAction(names[row], -1);
@@ -127,15 +127,28 @@ namespace CodexDesktopPet
                 string id = entry.id;
                 var action = Item(entry.name);
                 action.Click += delegate { StartAction(id, -1); manual = true; };
-                motionItems.Add(action);
+                actions.Add(id,action);
             }
-            // UniformGrid fills rows. Preserve the original reading order down each column.
-            int half = (motionItems.Count + 1) / 2;
-            for (int i = 0; i < half; i++)
-            {
-                motions.Items.Add(motionItems[i]);
-                if (i + half < motionItems.Count) motions.Items.Add(motionItems[i + half]);
-            }
+            // UniformGrid fills rows from left to right.
+            MenuItem[] ordered = {
+                actions["right"], actions["wave"],
+                actions["left"], actions["salute"],
+                actions["jump"], actions["victory"],
+                actions["dangling"], actions["waiting"],
+                actions["fall"], actions["panic"],
+                actions["land"], actions["failed"],
+                actions["yawn"], actions["thinking"],
+                actions["doze"], actions["fast-typing"],
+                actions["sleep"], actions["review"],
+                actions["wake"], actions["sunglasses"],
+                actions["stretch"], actions["sway"],
+                actions["idle"], actions["clap"],
+                actions["petted"], actions["bounce"],
+                actions["check-watch"], actions["parapara"],
+                actions["ramen"], actions["guitar"],
+                actions["coffee"], actions["mie"],
+            };
+            foreach (MenuItem action in ordered) motions.Items.Add(action);
             MenuItem looks = Item("視線を固定");
             contextMenu.Items.Add(looks);
             string[] compass = "上 上やや右 右上 右やや上 右 右やや下 右下 下やや右 下 下やや左 左下 左やや下 左 左やや上 左上 上やや左".Split(' ');
@@ -207,8 +220,8 @@ namespace CodexDesktopPet
             UpdateTraySizeChecks();
             show.Click += delegate { ToggleVisibility(); };
             notifyIcon.DoubleClick += delegate { ToggleVisibility(); };
-            trayTopmostItem.Click += delegate { window.Topmost = trayTopmostItem.Checked; Save(); };
-            trayClickThroughItem.Click += delegate { SetClickThrough(trayClickThroughItem.Checked); Save(); };
+            trayTopmostItem.Click += delegate { window.Topmost = trayTopmostItem.Checked; UpdateMonitor(); Save(); };
+            trayClickThroughItem.Click += delegate { SetClickThrough(trayClickThroughItem.Checked); CancelMonitorClick(); UpdateMonitor(); Save(); };
             reset.Click += delegate { ResetPosition(); Save(); };
             exit.Click += delegate { window.Close(); };
         }

@@ -36,6 +36,12 @@ namespace CodexDesktopPet
         {
             Rect work = SystemParameters.WorkArea;
             work.Inflate(MarginX, MarginY);
+            // Only reserve space above the pet while the monitor is open.
+            if (clickOpen)
+            {
+                double reserve = Math.Min(BubbleWindow.ReservedHeight, Math.Max(0, work.Height-window.Height));
+                work = new Rect(work.X, work.Y+reserve, work.Width, work.Height-reserve);
+            }
             return work;
         }
         private readonly RotateTransform turn=new RotateTransform();

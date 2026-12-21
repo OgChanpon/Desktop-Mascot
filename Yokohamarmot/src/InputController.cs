@@ -55,10 +55,21 @@ namespace CodexDesktopPet
 
         private void OnMouseLeftButtonDown(object sender, MouseButtonEventArgs args)
         {
+            clickDelay.Stop();
             if (args.ClickCount >= 2) { StartAction("jump", 1); manual=true; return; }
+            double x = window.Left, y = window.Top;
+            var cursor = Forms.Cursor.Position;
             dragging = true;
             try { window.DragMove(); }
             finally { dragging = false; KeepVisible(); Save(); }
+            var released = Forms.Cursor.Position;
+            var tolerance = Forms.SystemInformation.DragSize;
+            if (window.IsVisible && !trayClickThroughItem.Checked &&
+                Math.Abs(x-window.Left) < SystemParameters.MinimumHorizontalDragDistance &&
+                Math.Abs(y-window.Top) < SystemParameters.MinimumVerticalDragDistance &&
+                Math.Abs(cursor.X-released.X)*2 <= tolerance.Width &&
+                Math.Abs(cursor.Y-released.Y)*2 <= tolerance.Height)
+                clickDelay.Start();
             if (!manual && !typingNow && animationLoops == -1) modeDeadline = DateTime.UtcNow.AddSeconds(4);
         }
 

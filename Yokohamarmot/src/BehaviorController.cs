@@ -131,6 +131,8 @@ namespace CodexDesktopPet
                 (mode==Chase && walkingEnabled && animationLoops==-1 && !manual && !typingNow && !preview);
             int delay=(dragging || contextMenu.IsOpen) ? 100 : TickPolicy.Delay(moving,preview && demoRow<0,
                 (nextFrameAt-DateTime.UtcNow).TotalMilliseconds);
+            if (glasses != null && !dragging && !contextMenu.IsOpen)
+                delay = TickPolicy.Delay(false, false, (glassesNext-DateTime.UtcNow).TotalMilliseconds);
             if(timer.Interval.TotalMilliseconds!=delay)
                 timer.Interval=TimeSpan.FromMilliseconds(delay);
         }
@@ -148,6 +150,7 @@ namespace CodexDesktopPet
             lastTickAt = now;
             if (dragging || contextMenu.IsOpen || !window.IsVisible) return;
             SavePositionIfNeeded(now);
+            if (glasses != null) { AdvanceGlasses(now); return; }
             if(preview)
             {
                 AdvancePreview(now);

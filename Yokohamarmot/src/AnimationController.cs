@@ -147,6 +147,7 @@ namespace CodexDesktopPet
 
         private void SetAnimation(string name, int loops)
         {
+            glasses = null; // An explicit new action supersedes the monitor gesture.
             preview=false;
             if(name!="left" && name!="right") turn.Angle=0;
             currentAnimation = name;
